@@ -1,0 +1,19 @@
+{
+  "python": "3.12.0",
+  "os": "Windows 10",
+  "machine": "AMD64",
+  "cpu_count": 8,
+  "node_hash": "ca56f80409de",
+  "time": 1796116666.8774142,
+  "nvidia_smi": {
+    "name": "GeForce GTX 1650",
+    "driver": "461.79",
+    "memory": "4096 MiB",
+    "uuid_hash": "b31fa371292e"
+  },
+  "torch": null,
+  "spawn_ok": true,
+  "io_ok": true,
+  "py_ok": true,
+  "suggested_n_workers": 8
+}
