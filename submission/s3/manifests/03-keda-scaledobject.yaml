@@ -1,0 +1,35 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: logix-resnet-inference-scaler
+  namespace: logix-sorting
+spec:
+  scaleTargetRef:
+    name: logix-resnet-inference
+  minReplicaCount: 1
+  maxReplicaCount: 6
+  pollingInterval: 5
+  cooldownPeriod: 60
+  triggers:
+    - type: redis
+      metadata:
+        address: parcel-queue.logix-sorting.svc.cluster.local:6379
+        listName: parcel_infer_queue
+        listLength: "128"
+    - type: cron
+      metadata:
+        timezone: Asia/Ho_Chi_Minh
+        start: "50 17 * * *"
+        end: "00 22 * * *"
+        desiredReplicas: "3"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: logix-resnet-inference-pdb
+  namespace: logix-sorting
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: logix-resnet-inference

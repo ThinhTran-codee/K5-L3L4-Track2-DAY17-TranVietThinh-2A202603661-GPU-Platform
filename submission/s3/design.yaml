@@ -1,0 +1,69 @@
+# Section 3 · machine-readable half of your design. The checker recomputes every number here.
+# NOTE: `evidence.from_s1` currently uses placeholder values from fixtures/s1_example.json.
+# Update `from_s1` and `from_s2` after running S1 on Colab/Kaggle and re-exporting s2.json.
+app:
+  name: "LogiX-VN Parcel Classifier (100x Scale)"
+  one_line: "Real-time parcel image classification service for 100 automated sorting lanes across regional depots."
+load:
+  peak_rps: 2000
+  peak_to_avg: 4
+  slo_p95_ms: 200
+  assumption_why: "1 prototype sorting lane processes ~20 parcels/s at peak; scaling 100x across 100 lanes yields 2,000 RPS during 18:00-22:00 flash-sale cutoff, with average 24h load ~500 RPS (4x peak-to-avg) and 200 ms p95 SLO before the parcel reaches the diverter arm."
+tiers:
+  - name: "api-gateway"
+    kind: "Deployment"
+    bound: "io"
+    load_share: 1.0
+    per_replica_rps: 400
+    target_util: 0.7
+    replicas_peak: 8
+    replicas_min: 2
+    latency_s: 0.015
+    in_flight: 30.0
+    cold_start_s: 3.0
+    scale_signal: "concurrency"
+    gpu: {type: none, per_replica: 0, sharing: none}
+  - name: "preprocess-worker"
+    kind: "Deployment"
+    bound: "cpu"
+    load_share: 1.0
+    per_replica_rps: 500
+    target_util: 0.7
+    replicas_peak: 6
+    replicas_min: 2
+    latency_s: 0.025
+    in_flight: 50.0
+    cold_start_s: 5.0
+    scale_signal: "queue_depth"
+    gpu: {type: none, per_replica: 0, sharing: none}
+  - name: "resnet-inference"
+    kind: "Deployment"
+    bound: "gpu"
+    load_share: 1.0
+    per_replica_rps: 1000
+    target_util: 0.7
+    replicas_peak: 3
+    replicas_min: 1
+    latency_s: 0.065
+    in_flight: 130.0
+    cold_start_s: 20.0
+    scale_signal: "queue_depth"
+    gpu: {type: "NVIDIA-T4", per_replica: 1, sharing: "dedicated"}
+evidence:
+  from_s1: {X_gpu_img_s: 2500.0, T_cold_s: 20.0}
+  from_s2: {queue_policy_p95_wait_s: 12.0, cpu_policy_p95_wait_s: 187.0}
+cost:
+  gpu_hour_usd: 0.53
+  gpu_hours_per_day_min: 24.0
+  gpu_hours_per_day_peak: 72.0
+  usd_per_1k_requests: 0.0004
+failure_modes:
+  - what: "Cold-start surge at 18:00 cutoff: queue spikes faster than new GPU pods finish 20s model load"
+    detect: "Prometheus alert on parcel_queue_depth > 2000 or p95_e2e_latency_ms > 150 for 15s while ready_gpu_pods < desired_gpu_pods"
+    respond: "Trigger scheduled pre-warming 10 min before 18:00 (minReplicas=3), enforce KEDA queue-depth scaling, and cap batch wait timeout at 25 ms"
+  - what: "Corrupted or oversized camera frame causes batch decode failure or CUDA OOM on inference pod"
+    detect: "Inference container OOMKilled events, decode_error_rate > 0.5%, or spike in HTTP 422/500 responses"
+    respond: "Validate image dimensions/bytes at api-gateway (reject >2 MB), isolate bad frames to a dead-letter queue, and route parcel to manual inspection lane"
+  - what: "Depot traffic skew (e.g., HCM depot generating 45% of parcels) saturates one partition consumer"
+    detect: "Per-partition consumer lag imbalance > 1.25x or single-worker queue depth > 3x median"
+    respond: "Shard by full unique parcel_id with deterministic blake2b hash (proven 1.02x imbalance in S2) instead of depot prefix"

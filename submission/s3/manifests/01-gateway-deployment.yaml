@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: logix-api-gateway
+  namespace: logix-sorting
+  labels:
+    app: logix-api-gateway
+    tier: io
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: logix-api-gateway
+  template:
+    metadata:
+      labels:
+        app: logix-api-gateway
+    spec:
+      containers:
+        - name: gateway
+          image: ghcr.io/logix-vn/parcel-gateway:v1.0.0
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: MAX_IMAGE_BYTES
+              value: "2097152"
+            - name: QUEUE_URL
+              value: "redis://parcel-queue.logix-sorting.svc.cluster.local:6379/0"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: logix-api-gateway
+  namespace: logix-sorting
+spec:
+  selector:
+    app: logix-api-gateway
+  ports:
+    - port: 80
+      targetPort: 8080
+      name: http
