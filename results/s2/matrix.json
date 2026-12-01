@@ -1,0 +1,35 @@
+{
+  "n": 8,
+  "seconds": {
+    "w1/sequential": 2.714623100007884,
+    "w1/threads": 2.433816200005822,
+    "w1/processes": 1.170830000017304,
+    "w1/async": 2.5863397999783047,
+    "w2/sequential": 1.5378360000322573,
+    "w2/threads": 0.3260022000176832,
+    "w2/processes": 0.7102336999960244,
+    "w2/async": 1.5671731000184081,
+    "w3/sequential": 7.225382199976593,
+    "w3/threads": 0.8595344999921508,
+    "w3/processes": 1.2941797000239603,
+    "w3/async": 0.9029989999835379
+  },
+  "time": 1796116845.7712202,
+  "fingerprint": {
+    "python": "3.12.0",
+    "os": "Windows 10",
+    "machine": "AMD64",
+    "cpu_count": 8,
+    "node_hash": "ca56f80409de",
+    "time": 1796116845.8197303,
+    "nvidia_smi": {
+      "name": "GeForce GTX 1650",
+      "driver": "461.79",
+      "memory": "4096 MiB",
+      "uuid_hash": "b31fa371292e"
+    },
+    "torch": null
+  },
+  "predictions_sha": "7307f49740d93927",
+  "predictions_mtime": 1796116786.5049298
+}
