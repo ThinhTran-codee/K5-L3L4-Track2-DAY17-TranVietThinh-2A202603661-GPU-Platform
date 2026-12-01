@@ -1,6 +1,5 @@
 # Section 3 · machine-readable half of your design. The checker recomputes every number here.
-# NOTE: `evidence.from_s1` currently uses placeholder values from fixtures/s1_example.json.
-# Update `from_s1` and `from_s2` after running S1 on Colab/Kaggle and re-exporting s2.json.
+# Evidence values are taken directly from results/s1.json (Tesla T4, amp_fp16) and results/s2.json.
 app:
   name: "LogiX-VN Parcel Classifier (100x Scale)"
   one_line: "Real-time parcel image classification service for 100 automated sorting lanes across regional depots."
@@ -50,8 +49,8 @@ tiers:
     scale_signal: "queue_depth"
     gpu: {type: "NVIDIA-T4", per_replica: 1, sharing: "dedicated"}
 evidence:
-  from_s1: {X_gpu_img_s: 2500.0, T_cold_s: 20.0}
-  from_s2: {queue_policy_p95_wait_s: 12.0, cpu_policy_p95_wait_s: 187.0}
+  from_s1: {X_gpu_img_s: 25720.3141, T_cold_s: 0.4349}
+  from_s2: {queue_policy_p95_wait_s: 2.0, cpu_policy_p95_wait_s: 187.0}
 cost:
   gpu_hour_usd: 0.53
   gpu_hours_per_day_min: 24.0

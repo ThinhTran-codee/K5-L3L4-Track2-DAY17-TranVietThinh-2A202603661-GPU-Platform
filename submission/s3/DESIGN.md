@@ -1,6 +1,6 @@
 # LogiX-VN Parcel Classifier — Thiết kế Scale 100×
 
-> **Lưu ý:** Hiện `evidence.from_s1` trong `design.yaml` đang tạm tham chiếu giá trị từ `fixtures/s1_example.json`. Sau khi chạy S1 trên Colab/Kaggle và đồng bộ `results/s1.json` + chạy lại `s2 autoscale/export`, cần cập nhật lại các con số S1/S2 tương ứng và chạy `python run.py s3 check`.
+> Bằng chứng dẫn chiếu trực tiếp từ số đo thực tế: `results/s1.json` (Tesla T4, `amp_fp16`: `X_gpu_img_s = 25,720.3 img/s`, `p95 = 7.51 ms`, `T_cold_s = 0.435 s`) và `results/s2.json` (`queue_policy_p95_wait_s = 2.0 s` vs `cpu_policy_p95_wait_s = 187.0 s`).
 
 ## 1. Ứng dụng và tải
 - **Ứng dụng:** Dịch vụ phân loại ảnh kiện hàng theo thời gian thực cho băng chuyền phân loại tự động của **LogiX-VN** (10 lớp loại kiện hàng, dùng model ResNet-18 từ Phần ①).
@@ -13,7 +13,7 @@
 ## 2. Nút thắt nằm ở đâu, và biết bằng cách nào
 - **`api-gateway` (IO-bound):** Chờ socket/network tới Redis và client camera. Theo kết quả S2 (`w3`), `async`/`threads` đạt speed-up ~8× trên 8 worker với overhead rất thấp nên dùng async server (uvicorn/FastAPI hoặc Envoy) cho tầng này.
 - **`preprocess-worker` (CPU-bound):** Decode ảnh/validate metadata bằng Python & thư viện C. Theo S2 (`w1`/`w2` và đường scaling Amdahl `s ≈ 0.22–0.26`), code Python thuần bị nghẽn GIL ở ~1.1× khi dùng threads và chỉ đạt ~2.84× trên 8 process do overhead `spawn`; ngược lại thư viện C (`w2`) đạt ~4.72× với threads. Vì vậy tầng này đẩy bước resize/normalize sang GPU (truyền `uint8` nhỏ hơn 4× qua mạng/PCIe) và dùng C-backed decode + multi-worker.
-- **`resnet-inference` (GPU-bound):** Chạy forward ResNet-18 trên GPU T4. Dẫn số từ S1 (`X_gpu_img_s`, `T_cold_s`) và S2 (`queue_policy_p95_wait_s = 12.0s` so với `cpu_policy_p95_wait_s = 187.0s`): khi workload chờ queue/IO, CPU utilization của worker rất thấp (~15%), nên scale theo CPU thất bại hoàn toàn — bắt buộc scale theo **độ dài hàng đợi (`queue_depth`)** kết hợp pre-warm theo lịch.
+- **`resnet-inference` (GPU-bound):** Chạy forward ResNet-18 trên GPU T4. Dẫn số từ S1 (`X_gpu_img_s = 25,720.3 img/s`, `T_cold_s = 0.435 s` cho bước load model + batch đầu) và S2 (`queue_policy_p95_wait_s = 2.0s` so với `cpu_policy_p95_wait_s = 187.0s`): khi workload chờ queue/IO, CPU utilization của worker rất thấp (~15%), nên scale theo CPU thất bại hoàn toàn — bắt buộc scale theo **độ dài hàng đợi (`queue_depth`)** kết hợp pre-warm theo lịch.
 
 ## 3. Sizing
 Công thức cho từng tầng:
@@ -26,8 +26,8 @@ Công thức cho từng tầng:
 | `preprocess-worker` | CPU | 2,000 | 500 | 0.7 | **6** | 2 | 0.025 | 50.0 | 5.0 |
 | `resnet-inference` | GPU | 2,000 | 1,000 | 0.7 | **3** | 1 | 0.065 | 130.0 | 20.0 |
 
-- **Giải thích chọn `X = 1,000 RPS/GPU` cho `resnet-inference`:** Dù offline throughput tối đa của T4 (batch 256) cao hơn (`X_gpu_img_s = 2,500 img/s` trong fixture), để giữ tổng độ trễ end-to-end `p95 ≤ 200 ms` (gồm ~15 ms gateway + ~25 ms preprocess + ~25 ms gom batch + ~40 ms GPU infer = ~105 ms < 200 ms), ta giới hạn `MAX_BATCH_SIZE = 64` nên throughput phục vụ an toàn mỗi T4 là `1,000 RPS`.
-- **Headroom cho cold start (`λ · T_cold`):** Với `T_cold = 20s` và `λ_peak = 2,000 RPS`, trong thời gian 1 pod GPU mới khởi động sẽ có tối đa `2,000 × 20 = 40,000` request đổ tới. Nếu đang có sẵn 1 replica (phục vụ 20,000 request trong 20s), hàng đợi có thể tích tới ~20,000 request và vỡ SLO 200 ms. Giải pháp: **pre-warm theo lịch** (`cron` trigger trong KEDA bật sẵn `3` replica trước 17:50) + **queue-depth trigger** để ứng phó đột biến ngoài giờ.
+- **Giải thích chọn `X = 1,000 RPS/GPU` cho `resnet-inference`:** Dù offline throughput tối đa của T4 (batch 256, FP16 `channels_last`) đạt **`25,720 img/s`** (`p95 = 7.51 ms` trong S1), trong hệ thống serving trực tuyến cần tính thêm network serialization, dynamic batching wait (`MAX_BATCH_WAIT_MS = 25 ms`), batch nhỏ hơn (`MAX_BATCH_SIZE = 64`) và biên độ an toàn cho tổng SLO `p95 ≤ 200 ms` (15 ms gateway + 25 ms preprocess + ~65 ms queue+infer = ~105 ms < 200 ms), nên lấy mức phục vụ bảo thủ `1,000 RPS/T4`.
+- **Headroom cho cold start (`λ · T_cold`):** Dù bước load trọng số ResNet-18 + batch đầu trong S1 chỉ mất `0.435s`, thời gian cold start thực tế của một pod GPU Kubernetes (schedule pod + khởi động container/CUDA + load model `0.435s`) khoảng `T_cold = 20s`. Với `λ_peak = 2,000 RPS`, trong 20s sẽ có `2,000 × 20 = 40,000` request đổ tới. Nếu đang có sẵn 1 replica (phục vụ 20,000 request trong 20s), hàng đợi có thể tích tới ~20,000 request và vỡ SLO 200 ms. Giải pháp: **pre-warm theo lịch** (`cron` trigger trong KEDA bật sẵn `3` replica trước 17:50) + **queue-depth trigger** để ứng phó đột biến ngoài giờ.
 
 ## 4. Kiến trúc
 ```mermaid
@@ -41,7 +41,7 @@ flowchart LR
   GPU --> Div["Conveyor Diverter Controller<br/>(SLO p95 ≤ 200 ms)"]
 ```
 
-- **Vì sao không scale tầng GPU theo CPU:** Như đã chứng minh ở S2 (`autoscale --policy cpu` cho `p95 wait = 187.0s` trong khi `policy queue` giảm xuống `12.0s`), CPU của pod GPU/IO-bound không phản ánh độ dài hàng đợi. Dùng KEDA `ScaledObject` theo `listLength` của Redis kết hợp `cron` trước giờ cao điểm tránh hoàn toàn trễ do cold start.
+- **Vì sao không scale tầng GPU theo CPU:** Như đã chứng minh ở S2 (`autoscale --policy cpu` cho `p95 wait = 187.0s` trong khi `policy queue` giảm xuống `2.0s`), CPU của pod GPU/IO-bound không phản ánh độ dài hàng đợi. Dùng KEDA `ScaledObject` theo `listLength` của Redis kết hợp `cron` trước giờ cao điểm tránh hoàn toàn trễ do cold start.
 
 ## 5. GPU: loại nào, bao nhiêu, chia sẻ thế nào
 - **Loại & số lượng:** **NVIDIA T4 (16 GB VRAM)**, tối thiểu 1 GPU (off-peak), đỉnh 3 GPU (peak), giới hạn tối đa 6 GPU (khi đột biến vượt dự báo).

@@ -46,15 +46,15 @@ Kết quả (`results/s2/shard.json`): `processed_once = 6000/6000`, `duplicates
 
 ## 4. So sánh Autoscaler: Policy CPU (A) vs Policy Queue (B)
 
-> Ghi chú: Lần chạy hiện tại dùng `cold_s = 20.0s` (fallback từ `fixtures/s1_example.json`, seed `1617`). Cần chạy lại `s2 autoscale` + `s2 export` và cập nhật bảng này sau khi có `results/s1.json` từ Colab/Kaggle.
+Số đo từ `results/s2/autoscale_cpu_sim.json` và `results/s2/autoscale_queue_sim.json` dùng `T_cold = 0.435s` thật từ `results/s1.json` (seed `1617`):
 
-| Chỉ số (seed 1617, `cold_s = 20.0s`) | Policy A (`cpu`) | Policy B (`queue`) | Chênh lệch |
+| Chỉ số (seed 1617, `cold_s = 0.435s`) | Policy A (`cpu`) | Policy B (`queue`) | Chênh lệch |
 |---|---:|---:|---:|
-| `p95_wait_s` | 187.0 s | **12.0 s** | Giảm **15.6×** |
-| `worker_seconds` | 272.0 | 795.0 | Tăng 2.9× tài nguyên |
-| `late_task_seconds` (quá SLO 2s) | 194,347.0 | **11,668.0** | Giảm **16.7×** |
-| **Tổng `cost`** (`worker_s + 0.2 × late`) | 39,141.4 | **3,128.6** | Giảm **12.5×** |
-| Tỷ lệ vi phạm SLO (`> 2s`) | 93.8% | 84.3% | Giảm 9.5 điểm % |
+| `p95_wait_s` | 187.0 s | **2.0 s** | Giảm **93.5×** |
+| `worker_seconds` | 272.0 | 500.0 | Tăng 1.84× tài nguyên |
+| `late_task_seconds` (quá SLO 2s) | 194,347.0 | **0.0** | Giảm về **0** |
+| **Tổng `cost`** (`worker_s + 0.2 × late`) | 39,141.4 | **500.0** | Giảm **78.3×** |
+| Tỷ lệ vi phạm SLO (`> 2s`) | 93.8% | **0.0%** | Không vi phạm SLO |
 
 - **Vì sao Policy A (`cpu`) thất bại:** Workload là IO-bound nên ngay cả khi worker bận 100%, mức CPU chỉ đạt ~15% (thấp xa ngưỡng target 60% của HPA). Do đó Policy A giữ nguyên 1 worker suốt cả phiên, để hàng đợi phình lên >1,500 việc và `p95 wait = 187s`.
-- **Cách Policy B (`queue`) cải thiện:** Ước lượng tốc độ đến bằng EMA từ `running + Δwaiting/Δt`, tính số worker theo cả tốc độ đến lẫn backlog cần xả, tính đến số worker `starting` đang khởi động để tránh đếm trùng, và giữ cửa sổ ổn định khi scale-down (tránh tắt sớm rồi phải trả lại `T_cold`). Trên 6 bài kiểm tra public seeds của grader, tỷ lệ chi phí so với policy tham chiếu đạt `0.71× – 1.04×` (đạt 8/8 điểm, dưới ngưỡng `1.25×`).
+- **Cách Policy B (`queue`) cải thiện:** Ước lượng tốc độ đến bằng EMA từ `running + Δwaiting/Δt`, tính số worker theo cả tốc độ đến lẫn backlog cần xả, tính đến số worker `starting` đang khởi động để tránh đếm trùng, và giữ cửa sổ ổn định khi scale-down (tránh tắt sớm rồi phải trả lại `T_cold`). Trên 6 bài kiểm tra public seeds của grader (với `T_cold` từ 10s đến 40s), tỷ lệ chi phí so với policy tham chiếu đạt `0.71× – 1.04×` (đạt 8/8 điểm, dưới ngưỡng `1.25×`).
